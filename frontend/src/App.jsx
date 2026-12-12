@@ -438,13 +438,20 @@ function AppLayout({ employee, onLogout, children }) {
   const employeeName =
     employee?.name || employee?.fullName || employee?.username || "Employee";
 
-  const links = [
-    { to: "/", label: "Dashboard", icon: LayoutDashboard },
-    { to: "/attendance", label: "Attendance", icon: CalendarCheck },
-    { to: "/history", label: "Attendance History", icon: ClipboardList },
-    { to: "/reports", label: "Reports & Analytics", icon: ChartNoAxesCombined },
-    { to: "/profile", label: "Profile & Settings", icon: UserRound },
-  ];
+  const isAdmin = String(employee?.role || "").toLowerCase() === "admin";
+
+  const links = isAdmin
+    ? [
+        { to: "/", label: "Admin Dashboard", icon: LayoutDashboard },
+        { to: "/profile", label: "Profile & Settings", icon: UserRound },
+      ]
+    : [
+        { to: "/", label: "Dashboard", icon: LayoutDashboard },
+        { to: "/attendance", label: "Attendance", icon: CalendarCheck },
+        { to: "/history", label: "Attendance History", icon: ClipboardList },
+        { to: "/reports", label: "Reports & Analytics", icon: ChartNoAxesCombined },
+        { to: "/profile", label: "Profile & Settings", icon: UserRound },
+      ];
 
   return (
     <div className="app-shell">
@@ -1330,6 +1337,251 @@ function ProfilePage({ employee }) {
 }
 
 // --------------------------------------------------
+// ADMIN DASHBOARD
+// --------------------------------------------------
+
+
+function AdminDashboard({ employee, notify }) {
+  const [employees, setEmployees] = useState([]);
+  const [attendance, setAttendance] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+
+  const loadAdminDashboard = async () => {
+    try {
+      setLoading(true);
+
+      const [employeeResponse, attendanceResponse] = await Promise.all([
+        API.get("/admin/employees"),
+        API.get("/admin/attendance/today"),
+      ]);
+
+      setEmployees(getRecords(getResponseData(employeeResponse)));
+      setAttendance(getRecords(getResponseData(attendanceResponse)));
+    } catch (error) {
+      notify(getErrorMessage(error), "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAdminDashboard();
+  }, []);
+
+  const getEmployeeName = (item) =>
+    item?.employee?.name ||
+    item?.user?.name ||
+    item?.employeeName ||
+    item?.name ||
+    "Unknown";
+
+  const getEmployeeKey = (item) =>
+    String(
+      item?.employee?._id ||
+      item?.employee?.id ||
+      item?.employeeId?._id ||
+      item?.employeeId ||
+      item?.user?._id ||
+      item?.email ||
+      getEmployeeName(item)
+    );
+
+  const getCheckIn = (item) =>
+    item?.checkIn ||
+    item?.checkinTime ||
+    item?.check_in ||
+    null;
+
+  const getCheckOut = (item) =>
+    item?.checkOut ||
+    item?.checkoutTime ||
+    item?.check_out ||
+    null;
+
+  // Only count employees who actually checked in.
+  const checkedInRecords = attendance.filter((item) =>
+    Boolean(getCheckIn(item))
+  );
+
+  // Count each employee only once.
+  const presentCount = new Set(
+    checkedInRecords.map(getEmployeeKey)
+  ).size;
+
+  const absentCount = Math.max(0, employees.length - presentCount);
+
+  // Count actual check-in records, not rows for employees
+  // who have not checked in.
+  const todayRecords = checkedInRecords.length;
+
+  const filteredEmployees = employees.filter((item) =>
+    `${item?.name || ""} ${item?.email || ""}`
+      .toLowerCase()
+      .includes(search.toLowerCase())
+  );
+
+  if (loading) return <Loading message="Loading admin dashboard..." />;
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">ADMINISTRATION</span>
+          <h1>Welcome, {(employee?.name || "Admin").split(" ")[0]} 👋</h1>
+          <p>Monitor employees and manage daily attendance.</p>
+        </div>
+
+        <button className="secondary-button" onClick={loadAdminDashboard}>
+          <RefreshCw size={17} /> Refresh
+        </button>
+      </div>
+
+      <div className="stats-grid">
+        <StatCard
+          title="Total employees"
+          value={employees.length}
+          subtitle="Registered accounts"
+          icon={BriefcaseBusiness}
+        />
+
+        <StatCard
+          title="Present today"
+          value={presentCount}
+          subtitle="Employees who checked in"
+          icon={CheckCircle2}
+        />
+
+        <StatCard
+          title="No record today"
+          value={absentCount}
+          subtitle="Employees without a check-in"
+          icon={AlertCircle}
+        />
+
+        <StatCard
+          title="Today's records"
+          value={todayRecords}
+          subtitle="Actual check-in records"
+          icon={CalendarCheck}
+        />
+      </div>
+
+      <section className="content-card">
+        <div className="card-heading history-heading">
+          <div>
+            <span className="eyebrow">EMPLOYEE MANAGEMENT</span>
+            <h2>Registered employees</h2>
+            <p>{employees.length} accounts found</p>
+          </div>
+
+          <input
+            className="search-input"
+            type="search"
+            placeholder="Search employees..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        {filteredEmployees.length === 0 ? (
+          <div className="empty-state">
+            <BriefcaseBusiness size={30} />
+            <p>No employees found.</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Employee name</th>
+                  <th>Email address</th>
+                  <th>Role</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredEmployees.map((item, index) => (
+                  <tr key={item?._id || item?.id || index}>
+                    <td>{item?.name || "—"}</td>
+                    <td>{item?.email || "—"}</td>
+                    <td>
+                      <StatusBadge status={item?.role || "employee"} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="content-card">
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">DAILY MONITORING</span>
+            <h2>Today's attendance</h2>
+            <p>
+              {new Date().toLocaleDateString("en-IN", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </p>
+          </div>
+        </div>
+
+        {attendance.length === 0 ? (
+          <div className="empty-state">
+            <CalendarDays size={30} />
+            <p>No attendance records available today.</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Check-in</th>
+                  <th>Check-out</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {attendance.map((item, index) => {
+                  const checkIn = getCheckIn(item);
+                  const checkOut = getCheckOut(item);
+
+                  const status = !checkIn
+                    ? "Not Checked In"
+                    : checkOut
+                      ? item?.status || "Completed"
+                      : item?.status || "In Progress";
+
+                  return (
+                    <tr key={item?._id || index}>
+                      <td>{getEmployeeName(item)}</td>
+                      <td>{formatTime(checkIn)}</td>
+                      <td>{formatTime(checkOut)}</td>
+                      <td>
+                        <StatusBadge status={status} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+
+// --------------------------------------------------
 // APP ROOT
 // --------------------------------------------------
 
@@ -1390,19 +1642,35 @@ function AppContent() {
                 <Routes>
                   <Route
                     path="/"
-                    element={<Dashboard employee={employee || {}} notify={notify} />}
+                    element={
+                      String(employee?.role || "").toLowerCase() === "admin"
+                        ? <AdminDashboard employee={employee || {}} notify={notify} />
+                        : <Dashboard employee={employee || {}} notify={notify} />
+                    }
                   />
                   <Route
                     path="/attendance"
-                    element={<AttendancePage notify={notify} />}
+                    element={
+                      String(employee?.role || "").toLowerCase() === "admin"
+                        ? <Navigate to="/" replace />
+                        : <AttendancePage notify={notify} />
+                    }
                   />
                   <Route
                     path="/history"
-                    element={<HistoryPage notify={notify} />}
+                    element={
+                      String(employee?.role || "").toLowerCase() === "admin"
+                        ? <Navigate to="/" replace />
+                        : <HistoryPage notify={notify} />
+                    }
                   />
                   <Route
                     path="/reports"
-                    element={<ReportsPage notify={notify} />}
+                    element={
+                      String(employee?.role || "").toLowerCase() === "admin"
+                        ? <Navigate to="/" replace />
+                        : <ReportsPage notify={notify} />
+                    }
                   />
                   <Route
                     path="/profile"
