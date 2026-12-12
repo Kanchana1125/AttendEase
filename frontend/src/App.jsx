@@ -211,6 +211,25 @@ function formatTime(date) {
   });
 }
 
+function formatWorkingHours(record) {
+  if (
+    record?.workingMinutes !== undefined &&
+    record?.workingMinutes !== null
+  ) {
+    const minutes = Number(record.workingMinutes);
+    const hours = Math.floor(minutes / 60);
+    const remainingMinutes = minutes % 60;
+
+    return `${hours}h ${remainingMinutes}m`;
+  }
+
+  const hours = record?.totalHours ?? record?.workingHours;
+
+  return hours !== undefined && hours !== null && hours !== ""
+    ? `${hours}h`
+    : "—";
+}
+
 function getRecords(response) {
   if (Array.isArray(response)) return response;
 
@@ -651,7 +670,10 @@ function Dashboard({ employee, notify }) {
             weekday: "short",
           })
         : `Day ${index + 1}`,
-      hours: Number(record.totalHours || record.workingHours || 0),
+      hours: Number(
+        record.workingMinutes ??
+        (Number(record.totalHours ?? record.workingHours ?? 0) * 60)
+      ) / 60,
     }));
   }, [history]);
 
@@ -1075,9 +1097,7 @@ function AttendanceTable({ records }) {
               <td>{formatDate(record.date || record.checkIn)}</td>
               <td>{formatTime(record.checkIn || record.checkinTime)}</td>
               <td>{formatTime(record.checkOut || record.checkoutTime)}</td>
-              <td>
-                {record.totalHours || record.workingHours || "—"}
-              </td>
+              <td>{formatWorkingHours(record)}</td>
               <td>
                 <StatusBadge status={record.status || "Recorded"} />
               </td>
